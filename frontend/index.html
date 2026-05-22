@@ -1,0 +1,183 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>DocuChat</title>
+  <style>
+    * { box-sizing: border-box; margin: 0; padding: 0; }
+    body { font-family: system-ui, sans-serif; background: #f5f5f5; color: #1a1a1a; }
+    header { background: #1a1a1a; color: white; padding: 1rem 2rem; }
+    header h1 { font-size: 1.25rem; font-weight: 600; }
+    header p { font-size: 0.8rem; opacity: 0.6; margin-top: 2px; }
+    main { max-width: 800px; margin: 2rem auto; padding: 0 1rem; display: flex; flex-direction: column; gap: 1.5rem; }
+    .card { background: white; border-radius: 12px; padding: 1.5rem; border: 1px solid #e5e5e5; }
+    .card h2 { font-size: 0.9rem; font-weight: 600; margin-bottom: 1rem; text-transform: uppercase; letter-spacing: 0.05em; color: #666; }
+    .upload-area { border: 2px dashed #e5e5e5; border-radius: 8px; padding: 2rem; text-align: center; cursor: pointer; transition: border-color 0.2s; }
+    .upload-area:hover { border-color: #aaa; }
+    input[type="file"] { display: none; }
+    .btn { background: #1a1a1a; color: white; border: none; padding: 0.6rem 1.2rem; border-radius: 8px; font-size: 0.9rem; cursor: pointer; transition: opacity 0.15s; }
+    .btn:hover { opacity: 0.8; }
+    .btn:disabled { opacity: 0.4; cursor: not-allowed; }
+    .btn-secondary { background: white; color: #1a1a1a; border: 1px solid #e5e5e5; }
+    .status { font-size: 0.85rem; margin-top: 0.75rem; padding: 0.5rem 0.75rem; border-radius: 6px; display: none; }
+    .status.success { background: #f0fdf4; color: #166534; display: block; }
+    .status.error { background: #fef2f2; color: #991b1b; display: block; }
+    .chat-messages { min-height: 200px; max-height: 400px; overflow-y: auto; display: flex; flex-direction: column; gap: 0.75rem; margin-bottom: 1rem; }
+    .message { padding: 0.75rem 1rem; border-radius: 8px; font-size: 0.9rem; line-height: 1.5; }
+    .message.user { background: #1a1a1a; color: white; align-self: flex-end; max-width: 80%; }
+    .message.assistant { background: #f5f5f5; align-self: flex-start; max-width: 90%; }
+    .sources { margin-top: 0.5rem; font-size: 0.75rem; color: #888; }
+    .source-tag { display: inline-block; background: #e5e5e5; padding: 2px 6px; border-radius: 4px; margin: 2px; }
+    .input-row { display: flex; gap: 0.5rem; }
+    .input-row input { flex: 1; padding: 0.6rem 0.9rem; border: 1px solid #e5e5e5; border-radius: 8px; font-size: 0.9rem; outline: none; }
+    .input-row input:focus { border-color: #aaa; }
+    .doc-badge { display: inline-block; background: #e5e5e5; border-radius: 6px; padding: 4px 10px; font-size: 0.8rem; margin-top: 0.5rem; }
+    .spinner { display: inline-block; width: 14px; height: 14px; border: 2px solid rgba(255,255,255,0.3); border-top-color: white; border-radius: 50%; animation: spin 0.6s linear infinite; vertical-align: middle; margin-right: 4px; }
+    @keyframes spin { to { transform: rotate(360deg); } }
+    .empty-state { text-align: center; color: #aaa; padding: 2rem; font-size: 0.9rem; }
+  </style>
+</head>
+<body>
+
+<header>
+  <h1>DocuChat</h1>
+  <p>Upload a PDF — ask questions about it</p>
+</header>
+
+<main>
+  <!-- Upload section -->
+  <div class="card" data-testid="upload-section">
+    <h2>1 · Upload document</h2>
+    <div class="upload-area" id="uploadArea" onclick="document.getElementById('fileInput').click()">
+      <p>Click to select a PDF file</p>
+      <p style="font-size:0.8rem;color:#aaa;margin-top:4px">Max 20 MB</p>
+    </div>
+    <input type="file" id="fileInput" accept="application/pdf" data-testid="file-input" />
+    <br />
+    <button class="btn" id="uploadBtn" data-testid="upload-btn" disabled>Upload</button>
+    <div class="status" id="uploadStatus" data-testid="error-message"></div>
+  </div>
+
+  <!-- Chat section -->
+  <div class="card" data-testid="chat-section">
+    <h2>2 · Ask a question</h2>
+    <div id="docInfo"></div>
+    <div class="chat-messages" id="chatMessages">
+      <div class="empty-state">Upload a document to start chatting</div>
+    </div>
+    <div class="input-row">
+      <input type="text" id="questionInput" placeholder="Ask something about the document…" data-testid="question-input" disabled />
+      <button class="btn" id="askBtn" data-testid="ask-btn" disabled>Ask</button>
+    </div>
+    <div class="status error" id="questionError" data-testid="question-error" style="display:none">Please enter a question.</div>
+  </div>
+</main>
+
+<script>
+  const API = "http://localhost:8000";
+  let currentDocumentId = null;
+  let selectedFile = null;
+
+  const fileInput = document.getElementById("fileInput");
+  const uploadBtn = document.getElementById("uploadBtn");
+  const uploadArea = document.getElementById("uploadArea");
+  const uploadStatus = document.getElementById("uploadStatus");
+  const questionInput = document.getElementById("questionInput");
+  const askBtn = document.getElementById("askBtn");
+  const chatMessages = document.getElementById("chatMessages");
+  const docInfo = document.getElementById("docInfo");
+  const questionError = document.getElementById("questionError");
+
+  fileInput.addEventListener("change", () => {
+    selectedFile = fileInput.files[0];
+    if (selectedFile) {
+      uploadArea.innerHTML = `<p><strong>${selectedFile.name}</strong></p><p style="font-size:0.8rem;color:#aaa">${(selectedFile.size / 1024).toFixed(0)} KB</p>`;
+      uploadBtn.disabled = false;
+    }
+  });
+
+  uploadBtn.addEventListener("click", async () => {
+    if (!selectedFile) return;
+    uploadBtn.innerHTML = '<span class="spinner"></span>Processing…';
+    uploadBtn.disabled = true;
+    uploadStatus.className = "status";
+
+    const formData = new FormData();
+    formData.append("file", selectedFile);
+
+    try {
+      const res = await fetch(`${API}/documents/upload`, { method: "POST", body: formData });
+      const data = await res.json();
+      if (!res.ok) throw new Error(data.detail || "Upload failed");
+
+      currentDocumentId = data.document_id;
+      uploadStatus.className = "status success";
+      uploadStatus.textContent = `✓ ${data.message}`;
+      docInfo.innerHTML = `<div class="doc-badge">📄 ${data.filename} · ${data.chunks_count} chunks</div>`;
+      chatMessages.innerHTML = "";
+      questionInput.disabled = false;
+      askBtn.disabled = false;
+      questionInput.focus();
+    } catch (err) {
+      uploadStatus.className = "status error";
+      uploadStatus.textContent = "✗ " + err.message;
+      uploadStatus.setAttribute("data-testid", "error-message");
+    } finally {
+      uploadBtn.innerHTML = "Upload";
+      uploadBtn.disabled = false;
+    }
+  });
+
+  async function sendQuestion() {
+    const question = questionInput.value.trim();
+    if (!question) {
+      questionError.style.display = "block";
+      return;
+    }
+    questionError.style.display = "none";
+
+    appendMessage("user", question);
+    questionInput.value = "";
+    askBtn.disabled = true;
+    askBtn.innerHTML = '<span class="spinner"></span>';
+
+    try {
+      const res = await fetch(`${API}/chat/`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ question, document_id: currentDocumentId }),
+      });
+      const data = await res.json();
+      if (!res.ok) throw new Error(data.detail || "Request failed");
+
+      const sources = data.sources.map(s => `${s.document} p.${s.page}`);
+      appendMessage("assistant", data.answer, sources);
+    } catch (err) {
+      appendMessage("assistant", "⚠ Error: " + err.message);
+    } finally {
+      askBtn.disabled = false;
+      askBtn.innerHTML = "Ask";
+    }
+  }
+
+  function appendMessage(role, text, sources = []) {
+    const msg = document.createElement("div");
+    msg.className = `message ${role}`;
+    msg.textContent = text;
+    if (sources.length) {
+      const src = document.createElement("div");
+      src.className = "sources";
+      src.innerHTML = "Sources: " + sources.map(s => `<span class="source-tag">${s}</span>`).join("");
+      msg.appendChild(src);
+    }
+    chatMessages.appendChild(msg);
+    chatMessages.scrollTop = chatMessages.scrollHeight;
+  }
+
+  askBtn.addEventListener("click", sendQuestion);
+  questionInput.addEventListener("keydown", e => { if (e.key === "Enter") sendQuestion(); });
+</script>
+
+</body>
+</html>
