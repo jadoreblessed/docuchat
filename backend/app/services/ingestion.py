@@ -1,5 +1,4 @@
 import uuid
-from pathlib import Path
 
 import ollama
 from pypdf import PdfReader
