@@ -2,7 +2,7 @@
 
 A RAG (Retrieval-Augmented Generation) chatbot that lets you upload PDF documents and ask questions about them. Built with FastAPI, ChromaDB, and Ollama — fully local, no external API keys required.
 
-![CI](https://github.com/YOUR_USERNAME/docuchat/actions/workflows/ci.yml/badge.svg)
+![CI](https://github.com/jadoreblessed/docuchat/actions/workflows/ci.yml/badge.svg)
 ![Python](https://img.shields.io/badge/python-3.12-blue)
 ![License](https://img.shields.io/badge/license-MIT-green)
 
